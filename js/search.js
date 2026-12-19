@@ -7,6 +7,7 @@
 let bugData = [];
 let lookupTables = {};
 let activeFilters = {
+    projects: [],
     categories: [],
     severities: [],
     authors: [],
@@ -24,8 +25,9 @@ let activeFilters = {
 
 // 'simple' = one value per dropdown filter, 'advanced' = multiple values via "+"
 let filterMode = 'simple';
-const DROPDOWN_FILTERS = ['category', 'severity', 'author', 'participator', 'resolution'];
+const DROPDOWN_FILTERS = ['project', 'category', 'severity', 'author', 'participator', 'resolution'];
 const FILTER_ARRAY_KEYS = {
+    project: 'projects',
     category: 'categories',
     severity: 'severities',
     author: 'authors',
@@ -42,6 +44,7 @@ const DATE_INPUT_KEYS = {
 
 // Options that have been removed from dropdowns and added to active filters
 let removedOptions = {
+    projects: [],
     categories: [],
     severities: [],
     authors: [],
@@ -60,6 +63,7 @@ function setupEventListeners() {
         if (e.key === 'Enter') performSearch(); 
     });
     
+    document.getElementById('add-project').addEventListener('click', () => addFilter('project'));
     document.getElementById('add-category').addEventListener('click', () => addFilter('category'));
     document.getElementById('add-severity').addEventListener('click', () => addFilter('severity'));
     document.getElementById('add-author').addEventListener('click', () => addFilter('author'));
@@ -94,6 +98,7 @@ function setupEventListeners() {
         document.getElementById(`filter-${filterType}`).addEventListener('change', function() {
             if (filterMode !== 'simple') return;
             activeFilters[FILTER_ARRAY_KEYS[filterType]] = this.value ? [this.value] : [];
+            if (filterType === 'project') onProjectsChanged();
             updateActiveFiltersDisplay();
             performSearch();
         });
@@ -140,6 +145,7 @@ function resetDropdownFilters() {
         activeFilters[key] = [];
         document.getElementById(`filter-${filterType}`).value = '';
     });
+    refreshCategoryOptions();
 }
 
 // Returns a predicate for the search term, or null if the regex is invalid
@@ -169,6 +175,11 @@ function addFilter(filterType) {
     let lookupTable;
     
     switch(filterType) {
+        case 'project':
+            filterArray = activeFilters.projects;
+            optionsArray = removedOptions.projects;
+            lookupTable = lookupTables.projects;
+            break;
         case 'category':
             filterArray = activeFilters.categories;
             optionsArray = removedOptions.categories;
@@ -213,6 +224,7 @@ function addFilter(filterType) {
         
         // Reset select to first option
         select.selectedIndex = 0;
+        if (filterType === 'project') onProjectsChanged();
         
         // Update display
         updateActiveFiltersDisplay();
@@ -264,12 +276,18 @@ function removeFilter(filterType, value) {
     if (filterMode === 'simple' && DROPDOWN_FILTERS.includes(filterType)) {
         activeFilters[FILTER_ARRAY_KEYS[filterType]] = [];
         document.getElementById(`filter-${filterType}`).value = '';
+        if (filterType === 'project') onProjectsChanged();
         updateActiveFiltersDisplay();
         performSearch();
         return;
     }
 
     switch(filterType) {
+        case 'project':
+            filterArray = activeFilters.projects;
+            optionsArray = removedOptions.projects;
+            select = document.getElementById('filter-project');
+            break;
         case 'category':
             filterArray = activeFilters.categories;
             optionsArray = removedOptions.categories;
@@ -360,6 +378,8 @@ function removeFilter(filterType, value) {
                 break;
             }
         }
+        if (filterType === 'project') onProjectsChanged();
+        if (filterType === 'category') refreshCategoryOptions();
         
         // Update display
         updateActiveFiltersDisplay();
@@ -392,6 +412,12 @@ function updateActiveFiltersDisplay() {
         hasFilters = true;
         appendFilterTag(container, 'Mode', 'Regex', () => removeFilter('useRegex'));
     }
+    
+    activeFilters.projects.forEach(projectId => {
+        hasFilters = true;
+        appendFilterTag(container, 'Project', lookupTables.projects[projectId], 
+                    () => removeFilter('project', projectId));
+    });
     
     activeFilters.categories.forEach(categoryId => {
         hasFilters = true;
@@ -480,6 +506,7 @@ function clearFilters() {
     document.getElementById('date-modified-max').value = '';
     
     activeFilters = {
+        projects: [],
         categories: [],
         severities: [],
         authors: [],
@@ -495,13 +522,14 @@ function clearFilters() {
         useRegex: false
     };
 
-    restoreRemovedOptions('category', removedOptions.categories);
+    restoreRemovedOptions('project', removedOptions.projects);
     restoreRemovedOptions('severity', removedOptions.severities);
     restoreRemovedOptions('author', removedOptions.authors);
     restoreRemovedOptions('participator', removedOptions.participators);
     restoreRemovedOptions('resolution', removedOptions.resolutions);
     
     removedOptions = {
+        projects: [],
         categories: [],
         severities: [],
         authors: [],
@@ -512,6 +540,7 @@ function clearFilters() {
     DROPDOWN_FILTERS.forEach(filterType => {
         document.getElementById(`filter-${filterType}`).value = '';
     });
+    refreshCategoryOptions();
 
     updateActiveFiltersDisplay();
     displayResults(bugData);
@@ -604,17 +633,66 @@ function loadData() {
             bugData = expandBugIndex(columns, summaries);
             lookupTables = lookups;
             populateFilters();
-            document.getElementById('loading').style.display = 'none';
             if (activeFilters.searchInDesc || activeFilters.searchInComments) loadBugText();
         })
         .catch(error => {
             console.error('Error loading data:', error);
-            document.getElementById('loading').innerHTML = '<tr class="row-2"><td class="center">Error loading data. Please refresh the page.</td></tr>';
+            document.getElementById('search-results').innerHTML = '<table cellspacing="1" class="width100"><tr class="row-2"><td class="center">Error loading data. Please refresh the page.</td></tr></table>';
         });
 }
 
+// Category names look like "[Project] Category"; split them so projects can be filtered on their own
+let categoryProject = {};
+let categoryShortName = {};
+
+function buildProjectTables() {
+    const projectIds = {};
+    lookupTables.projects = {};
+    Object.entries(lookupTables.categories).forEach(([id, name]) => {
+        const match = name.match(/^\[(.*?)\] ?(.*)$/);
+        const project = match ? match[1] : '';
+        if (!(project in projectIds)) {
+            projectIds[project] = String(Object.keys(projectIds).length + 1);
+            lookupTables.projects[projectIds[project]] = project || '(none)';
+        }
+        categoryProject[id] = projectIds[project];
+        categoryShortName[id] = match ? (match[2] || '(general)') : name;
+    });
+    bugData.forEach(bug => { bug.project_id = categoryProject[bug.category_id]; });
+}
+
+// Drops selected categories that no longer belong to a selected project, then rebuilds the list
+function onProjectsChanged() {
+    const projects = activeFilters.projects;
+    if (projects.length) {
+        activeFilters.categories = activeFilters.categories.filter(id => projects.includes(categoryProject[id]));
+    }
+    refreshCategoryOptions();
+}
+
+// Category dropdown shows all categories, or only those of the selected project(s)
+function refreshCategoryOptions() {
+    const select = document.getElementById('filter-category');
+    const current = select.value;
+    const projects = activeFilters.projects;
+    removedOptions.categories = [];
+    select.innerHTML = '<option value="">[any]</option>';
+    Object.entries(lookupTables.categories || {}).forEach(([id, name]) => {
+        if (projects.length && !projects.includes(categoryProject[id])) return;
+        if (filterMode === 'advanced' && activeFilters.categories.includes(id)) return;
+        const option = document.createElement('option');
+        option.value = id;
+        option.text = projects.length === 1 ? categoryShortName[id] : name;
+        select.appendChild(option);
+    });
+    select.value = current;
+    if (select.value !== current) select.value = '';
+}
+
 function populateFilters() {
-    populateSelect('filter-category', lookupTables.categories);
+    buildProjectTables();
+    populateSelect('filter-project', lookupTables.projects);
+    refreshCategoryOptions();
     populateSelect('filter-severity', lookupTables.severities);
     populateSelect('filter-author', lookupTables.users);
     populateSelect('filter-participator', lookupTables.users);
@@ -688,6 +766,8 @@ function performSearch() {
             }
         }
         
+        if (activeFilters.projects.length && !activeFilters.projects.includes(bug.project_id)) return false;
+
         // Category filter
         const matchesCategory = activeFilters.categories.length === 0 || 
                                activeFilters.categories.includes(bug.category_id.toString());

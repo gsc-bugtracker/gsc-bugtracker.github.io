@@ -39,58 +39,64 @@
   
   <table cellspacing="1" class="width100">
    <tr class="row-category">
-    <td colspan="3">Filters</td>
+    <td colspan="4">Filters</td>
    </tr>
    <tr class="row-1">
     <td class="category" width="20%">Filter mode</td>
-    <td>
+    <td colspan="3">
      <label><input type="radio" name="filter-mode" id="mode-simple" value="simple" checked> Simple</label>
      <label><input type="radio" name="filter-mode" id="mode-advanced" value="advanced"> Advanced</label>
     </td>
    </tr>
    <tr class="row-2">
-    <td class="category" width="20%">Category</td>
+    <td class="category">Project</td>
+    <td width="30%">
+     <select id="filter-project" style="width: 22em">
+     </select>
+     <input type="button" value="+" id="add-project" class="button-small">
+    </td>
+    <td class="category" width="15%">Category</td>
     <td>
-     <select id="filter-category">
+     <select id="filter-category" style="width: 22em">
      </select>
      <input type="button" value="+" id="add-category" class="button-small">
     </td>
    </tr>
    <tr class="row-1">
     <td class="category">Severity</td>
-    <td>
-     <select id="filter-severity">
+    <td colspan="3">
+     <select id="filter-severity" style="width: 15em">
      </select>
      <input type="button" value="+" id="add-severity" class="button-small">
     </td>
    </tr>
    <tr class="row-2">
     <td class="category">Author</td>
-    <td>
-     <select id="filter-author">
+    <td colspan="3">
+     <select id="filter-author" style="width: 15em">
      </select>
      <input type="button" value="+" id="add-author" class="button-small">
     </td>
    </tr>
    <tr class="row-1">
     <td class="category">Participator</td>
-    <td>
-     <select id="filter-participator">
+    <td colspan="3">
+     <select id="filter-participator" style="width: 15em">
      </select>
      <input type="button" value="+" id="add-participator" class="button-small">
     </td>
    </tr>
    <tr class="row-2">
     <td class="category">Resolution</td>
-    <td>
-     <select id="filter-resolution">
+    <td colspan="3">
+     <select id="filter-resolution" style="width: 15em">
      </select>
      <input type="button" value="+" id="add-resolution" class="button-small">
     </td>
    </tr>
    <tr class="row-1">
     <td class="category">Date Added</td>
-    <td>
+    <td colspan="3">
      <span class="small">From:</span>
      <input type="date" min="2004-09-18" max="2008-12-19" id="date-added-min">
      <span class="small">To:</span>
@@ -100,7 +106,7 @@
    </tr>
    <tr class="row-2">
     <td class="category">Date Modified</td>
-    <td>
+    <td colspan="3">
      <span class="small">From:</span>
      <input type="date" min="2004-09-18" max="2008-12-19" id="date-modified-min">
      <span class="small">To:</span>
@@ -109,10 +115,10 @@
     </td>
    </tr>
    <tr class="spacer" height="5">
-    <td colspan="3"></td>
+    <td colspan="4"></td>
    </tr>
    <tr class="row-1">
-    <td colspan="3">
+    <td colspan="4">
      <table class="hide">
       <tr>
        <td>
@@ -131,12 +137,6 @@
   </table>
   
   <br/>
-  
-  <table cellspacing="1" class="width100" id="loading">
-   <tr class="row-2">
-    <td class="center">Loading data...</td>
-   </tr>
-  </table>
   
   <div id="search-results"></div>
  </body>
