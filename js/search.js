@@ -868,7 +868,7 @@ function chunkTableHtml(bugs, start, end) {
 }
 
 function chunkBlockStyle(rows) {
-    return `padding: 0; content-visibility: auto; contain-intrinsic-size: auto ${rows * ESTIMATED_ROW_HEIGHT_PX}px`;
+    return `padding: 0; min-width: 1160px; content-visibility: auto; contain-intrinsic-size: auto ${rows * ESTIMATED_ROW_HEIGHT_PX}px`;
 }
 
 // Only the first chunk is built right away. The others start as empty
