@@ -18,7 +18,26 @@ let activeFilters = {
     dateModifiedMax: null,
     searchText: '',
     searchInDesc: false,
-    searchInComments: false
+    searchInComments: false,
+    useRegex: false
+};
+
+// 'simple' = one value per dropdown filter, 'advanced' = multiple values via "+"
+let filterMode = 'simple';
+const DROPDOWN_FILTERS = ['category', 'severity', 'author', 'participator', 'resolution'];
+const FILTER_ARRAY_KEYS = {
+    category: 'categories',
+    severity: 'severities',
+    author: 'authors',
+    participator: 'participators',
+    resolution: 'resolutions'
+};
+// In simple mode, date inputs apply on change instead of via "+"
+const DATE_INPUT_KEYS = {
+    'date-added-min': 'dateAddedMin',
+    'date-added-max': 'dateAddedMax',
+    'date-modified-min': 'dateModifiedMin',
+    'date-modified-max': 'dateModifiedMax'
 };
 
 // Options that have been removed from dropdowns and added to active filters
@@ -49,23 +68,94 @@ function setupEventListeners() {
     document.getElementById('add-date-added').addEventListener('click', addDateAddedFilter);
     document.getElementById('add-date-modified').addEventListener('click', addDateModifiedFilter);
     
-    document.getElementById('apply-filters').addEventListener('click', performSearch);
     document.getElementById('clear-filters').addEventListener('click', clearFilters);
     
     document.getElementById('search-description').addEventListener('change', function() {
         activeFilters.searchInDesc = this.checked;
+        if (this.checked && bugData.length) loadBugText().catch(() => {});
         updateActiveFiltersDisplay();
     });
     
     document.getElementById('search-comments').addEventListener('change', function() {
         activeFilters.searchInComments = this.checked;
+        if (this.checked && bugData.length) loadBugText().catch(() => {});
         updateActiveFiltersDisplay();
     });
     
+    document.getElementById('search-regex').addEventListener('change', function() {
+        activeFilters.useRegex = this.checked;
+        updateActiveFiltersDisplay();
+    });
+
+    document.getElementById('mode-simple').addEventListener('change', () => setFilterMode('simple'));
+    document.getElementById('mode-advanced').addEventListener('change', () => setFilterMode('advanced'));
+
+    DROPDOWN_FILTERS.forEach(filterType => {
+        document.getElementById(`filter-${filterType}`).addEventListener('change', function() {
+            if (filterMode !== 'simple') return;
+            activeFilters[FILTER_ARRAY_KEYS[filterType]] = this.value ? [this.value] : [];
+            updateActiveFiltersDisplay();
+            performSearch();
+        });
+    });
+
+    Object.entries(DATE_INPUT_KEYS).forEach(([inputId, key]) => {
+        document.getElementById(inputId).addEventListener('change', function() {
+            if (filterMode !== 'simple') return;
+            activeFilters[key] = this.value || null;
+            updateActiveFiltersDisplay();
+            performSearch();
+        });
+    });
+
+    applyFilterModeUI();
+
     document.getElementById('search-input').addEventListener('input', function() {
         activeFilters.searchText = this.value.trim();
         updateActiveFiltersDisplay();
     });
+}
+
+function setFilterMode(mode) {
+    if (mode === filterMode) return;
+    resetDropdownFilters();
+    filterMode = mode;
+    applyFilterModeUI();
+    updateActiveFiltersDisplay();
+    performSearch();
+}
+
+function applyFilterModeUI() {
+    [...DROPDOWN_FILTERS, 'date-added', 'date-modified'].forEach(filterType => {
+        document.getElementById(`add-${filterType}`).style.display = filterMode === 'advanced' ? '' : 'none';
+    });
+}
+
+// Clears category/severity/author/participator/resolution filters and restores dropdowns
+function resetDropdownFilters() {
+    DROPDOWN_FILTERS.forEach(filterType => {
+        const key = FILTER_ARRAY_KEYS[filterType];
+        restoreRemovedOptions(filterType, removedOptions[key]);
+        removedOptions[key] = [];
+        activeFilters[key] = [];
+        document.getElementById(`filter-${filterType}`).value = '';
+    });
+}
+
+// Returns a predicate for the search term, or null if the regex is invalid
+function buildTextMatcher(term, useRegex) {
+    if (useRegex) {
+        let regex;
+        try {
+            regex = new RegExp(term, 'i');
+        } catch (e) {
+            return null;
+        }
+        return text => regex.test(text);
+    }
+    // Case-insensitive regex on the escaped term avoids lowercasing every text on each search
+    const regex = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    return text => regex.test(text);
 }
 
 function addFilter(filterType) {
@@ -170,7 +260,15 @@ function removeFilter(filterType, value) {
     let filterArray;
     let optionsArray;
     let select;
-    
+
+    if (filterMode === 'simple' && DROPDOWN_FILTERS.includes(filterType)) {
+        activeFilters[FILTER_ARRAY_KEYS[filterType]] = [];
+        document.getElementById(`filter-${filterType}`).value = '';
+        updateActiveFiltersDisplay();
+        performSearch();
+        return;
+    }
+
     switch(filterType) {
         case 'category':
             filterArray = activeFilters.categories;
@@ -239,6 +337,12 @@ function removeFilter(filterType, value) {
             updateActiveFiltersDisplay();
             performSearch();
             return;
+        case 'useRegex':
+            activeFilters.useRegex = false;
+            document.getElementById('search-regex').checked = false;
+            updateActiveFiltersDisplay();
+            performSearch();
+            return;
     }
     
     const index = filterArray.indexOf(value);
@@ -271,7 +375,7 @@ function updateActiveFiltersDisplay() {
     
     if (activeFilters.searchText) {
         hasFilters = true;
-        appendFilterTag(container, 'Search', activeFilters.searchText, () => removeFilter('searchText'));
+        appendFilterTag(container, 'Search', escapeHTML(activeFilters.searchText), () => removeFilter('searchText'));
     }
     
     if (activeFilters.searchInDesc) {
@@ -282,6 +386,11 @@ function updateActiveFiltersDisplay() {
     if (activeFilters.searchInComments) {
         hasFilters = true;
         appendFilterTag(container, 'Search in', 'Comments', () => removeFilter('searchInComments'));
+    }
+
+    if (activeFilters.useRegex) {
+        hasFilters = true;
+        appendFilterTag(container, 'Mode', 'Regex', () => removeFilter('useRegex'));
     }
     
     activeFilters.categories.forEach(categoryId => {
@@ -339,7 +448,7 @@ function updateActiveFiltersDisplay() {
     }
     
     if (!hasFilters) {
-        container.innerHTML += '<span class="italic small">No filters applied. Select filters below.</span>';
+        container.innerHTML += '<span class="italic small">No filters applied. Select filters above.</span>';
     }
 }
 
@@ -363,7 +472,8 @@ function clearFilters() {
     document.getElementById('search-input').value = '';
     document.getElementById('search-description').checked = false;
     document.getElementById('search-comments').checked = false;
-    
+    document.getElementById('search-regex').checked = false;
+
     document.getElementById('date-added-min').value = '';
     document.getElementById('date-added-max').value = '';
     document.getElementById('date-modified-min').value = '';
@@ -381,9 +491,10 @@ function clearFilters() {
         dateModifiedMax: null,
         searchText: '',
         searchInDesc: false,
-        searchInComments: false
+        searchInComments: false,
+        useRegex: false
     };
-    
+
     restoreRemovedOptions('category', removedOptions.categories);
     restoreRemovedOptions('severity', removedOptions.severities);
     restoreRemovedOptions('author', removedOptions.authors);
@@ -397,7 +508,11 @@ function clearFilters() {
         participators: [],
         resolutions: []
     };
-    
+
+    DROPDOWN_FILTERS.forEach(filterType => {
+        document.getElementById(`filter-${filterType}`).value = '';
+    });
+
     updateActiveFiltersDisplay();
     displayResults(bugData);
 }
@@ -413,19 +528,84 @@ function restoreRemovedOptions(filterType, optionsArray) {
     });
 }
 
+// Descriptions and comment text live in a separate file, fetched only when a search needs them
+let bugTextPromise = null;
+let bugTextLoaded = false;
+
+function loadBugText() {
+    if (!bugTextPromise) {
+        bugTextPromise = fetch('/json/bug_text.json')
+            .then(response => response.json())
+            .then(texts => {
+                texts.forEach(([description, commentTexts], i) => {
+                    const bug = bugData[i];
+                    bug.description = description;
+                    bug.comments = commentTexts.map(text => ({ text }));
+                });
+                bugTextLoaded = true;
+            })
+            .catch(error => {
+                bugTextPromise = null;
+                throw error;
+            });
+    }
+    return bugTextPromise;
+}
+
+// bug_index.json is columnar ({field: [values...]}); must match INDEX_FIELDS in split_bug_data.py
+const INDEX_FIELDS = ['id', 'category_id', 'author_id', 'severity_id', 'status_id',
+                      'resolution_id', 'date_added', 'date_modified'];
+
+// Bug dates are kept as minutes since this epoch. The source times have no time zone,
+// so all conversions use UTC math to keep them exactly as recorded.
+const DATE_EPOCH = Date.UTC(2004, 0, 1);
+
+// 'YYYY-MM-DD' from a date input -> minutes at the start of that day plus extraDays, or null
+function dayToMinutes(day, extraDays) {
+    if (!day) return null;
+    const [y, m, d] = day.split('-').map(Number);
+    return (Date.UTC(y, m - 1, d + extraDays) - DATE_EPOCH) / 60000;
+}
+
+// ids are gaps from the previous id, date_added is minutes since the previous bug's date_added,
+// date_modified is minutes after the same bug's date_added, or -k for "same as bug i-k".
+// participants are comment authors other than the bug author, each listed once.
+function expandBugIndex(columns, summaries) {
+    const count = columns.id.length;
+    const bugs = new Array(count);
+    let id = 0;
+    let added = 0;
+    for (let i = 0; i < count; i++) {
+        const bug = {};
+        INDEX_FIELDS.forEach(field => { bug[field] = columns[field][i]; });
+        id += columns.id[i];
+        added += columns.date_added[i];
+        bug.id = String(id).padStart(7, '0');
+        bug.date_added = added;
+        const modified = columns.date_modified[i];
+        bug.date_modified = modified < 0 ? bugs[i + modified].date_modified : added + modified;
+        bug.summary = `${bug.id}: ${summaries[i]}`;
+        bug.participants = columns.participants[i];
+        bug.comments = []; // filled with { text } by loadBugText
+        bugs[i] = bug;
+    }
+    return bugs;
+}
+
 function loadData() {
-    fetch('/json/bug_data.json')
-        .then(response => response.json())
-        .then(data => {
-            bugData = data;
-            document.getElementById('loading').innerHTML = '<tr class="row-2"><td class="center">Loading lookup tables...</td></tr>';
-            return fetch('/json/lookup_tables.json');
-        })
-        .then(response => response.json())
-        .then(data => {
-            lookupTables = data;
+    Promise.all([
+        fetch('/json/bug_index.json').then(response => response.json()),
+        fetch('/json/bug_summaries.txt')
+            .then(response => response.arrayBuffer())
+            .then(buffer => new TextDecoder('windows-1251').decode(buffer).split('\n')),
+        fetch('/json/lookup_tables.json').then(response => response.json())
+    ])
+        .then(([columns, summaries, lookups]) => {
+            bugData = expandBugIndex(columns, summaries);
+            lookupTables = lookups;
             populateFilters();
             document.getElementById('loading').style.display = 'none';
+            if (activeFilters.searchInDesc || activeFilters.searchInComments) loadBugText();
         })
         .catch(error => {
             console.error('Error loading data:', error);
@@ -444,9 +624,12 @@ function populateFilters() {
 function populateSelect(selectId, options) {
     const select = document.getElementById(selectId);
     
-    while (select.options.length > 1) {
-        select.remove(1);
-    }
+    select.innerHTML = '';
+
+    const anyOption = document.createElement('option');
+    anyOption.value = '';
+    anyOption.text = '[any]';
+    select.appendChild(anyOption);
     
     Object.entries(options).forEach(([id, name]) => {
         const option = document.createElement('option');
@@ -456,36 +639,51 @@ function populateSelect(selectId, options) {
     });
 }
 
-function parseDate(dateString) {
-    if (!dateString) return null;
-    if (dateString instanceof Date) return dateString;
-    if (dateString.includes(' ')) return new Date(dateString.replace(' ', 'T'));
-    return new Date(dateString);
-}
-
 function formatDate(dateString) {
     const date = new Date(dateString);
     return date.toLocaleDateString();
 }
 
 function performSearch() {
-    const searchTerm = activeFilters.searchText.toLowerCase();
+    const searchTerm = activeFilters.searchText;
     const searchInDesc = activeFilters.searchInDesc;
     const searchInComments = activeFilters.searchInComments;
+
+    if (searchTerm && (searchInDesc || searchInComments) && !bugTextLoaded) {
+        document.getElementById('search-results').innerHTML = '<table cellspacing="1" class="width100"><tr class="row-2"><td class="center">Loading descriptions and comments...</td></tr></table>';
+        loadBugText()
+            .then(performSearch)
+            .catch(error => {
+                console.error('Error loading bug text:', error);
+                document.getElementById('search-results').innerHTML = '<table cellspacing="1" class="width100"><tr class="row-2"><td class="center">Error loading descriptions and comments. Please try again.</td></tr></table>';
+            });
+        return;
+    }
+
+    const dateAddedMin = dayToMinutes(activeFilters.dateAddedMin, 0);
+    const dateAddedMax = dayToMinutes(activeFilters.dateAddedMax, 1);
+    const dateModifiedMin = dayToMinutes(activeFilters.dateModifiedMin, 0);
+    const dateModifiedMax = dayToMinutes(activeFilters.dateModifiedMax, 1);
+
+    const matchesText = searchTerm ? buildTextMatcher(searchTerm, activeFilters.useRegex) : null;
+    if (searchTerm && !matchesText) {
+        document.getElementById('search-results').innerHTML = '<table cellspacing="1" class="width100"><tr class="row-2"><td class="center">Invalid regular expression.</td></tr></table>';
+        return;
+    }
     
     const filteredBugs = bugData.filter(bug => {
         // Text search
         let matchesSearchTerm = true;
         if (searchTerm) {
-            matchesSearchTerm = bug.summary.toLowerCase().includes(searchTerm);
+            matchesSearchTerm = matchesText(bug.summary || '');
             
             if (!matchesSearchTerm && searchInDesc && bug.description) {
-                matchesSearchTerm = bug.description.toLowerCase().includes(searchTerm);
+                matchesSearchTerm = matchesText(bug.description);
             }
             
             if (!matchesSearchTerm && searchInComments && bug.comments) {
                 matchesSearchTerm = bug.comments.some(comment => 
-                    comment.text.toLowerCase().includes(searchTerm)
+                    matchesText(comment.text || '')
                 );
             }
         }
@@ -512,39 +710,21 @@ function performSearch() {
             // Check if the bug reporter is one of the selected participators
             if (activeFilters.participators.includes(bug.author_id.toString())) {
                 matchesParticipator = true;
-            } else if (bug.comments && bug.comments.length > 0) {
+            } else {
                 // Check if any comment author is one of the selected participators
-                matchesParticipator = bug.comments.some(comment => 
-                    activeFilters.participators.includes(comment.author_id.toString())
+                matchesParticipator = bug.participants.some(authorId =>
+                    activeFilters.participators.includes(authorId.toString())
                 );
             }
         }
         
-        // Date Added filter
-        let matchesDateAdded = true;
-        if (activeFilters.dateAddedMin && bug.date_added) {
-            const bugDateAdded = parseDate(bug.date_added);
-            matchesDateAdded = matchesDateAdded && bugDateAdded >= parseDate(activeFilters.dateAddedMin);
-        }
-        if (activeFilters.dateAddedMax && bug.date_added) {
-            const bugDateAdded = parseDate(bug.date_added);
-            const maxDate = parseDate(activeFilters.dateAddedMax);
-            maxDate.setDate(maxDate.getDate() + 1); // Include the end date
-            matchesDateAdded = matchesDateAdded && bugDateAdded < maxDate;
-        }
-        
-        // Date Modified filter
-        let matchesDateModified = true;
-        if (activeFilters.dateModifiedMin && bug.date_modified) {
-            const bugDateModified = parseDate(bug.date_modified);
-            matchesDateModified = matchesDateModified && bugDateModified >= parseDate(activeFilters.dateModifiedMin);
-        }
-        if (activeFilters.dateModifiedMax && bug.date_modified) {
-            const bugDateModified = parseDate(bug.date_modified);
-            const maxDate = parseDate(activeFilters.dateModifiedMax);
-            maxDate.setDate(maxDate.getDate() + 1); // Include the end date
-            matchesDateModified = matchesDateModified && bugDateModified < maxDate;
-        }
+        // Date filters (bug dates are minutes since DATE_EPOCH; max bounds include the end date)
+        const matchesDateAdded =
+            (dateAddedMin === null || bug.date_added >= dateAddedMin) &&
+            (dateAddedMax === null || bug.date_added < dateAddedMax);
+        const matchesDateModified =
+            (dateModifiedMin === null || bug.date_modified >= dateModifiedMin) &&
+            (dateModifiedMax === null || bug.date_modified < dateModifiedMax);
         
         return matchesSearchTerm && 
                matchesCategory && 
@@ -559,60 +739,147 @@ function performSearch() {
     displayResults(filteredBugs);
 }
 
+// Results are drawn as a stack of separate tables of CHUNK_ROWS rows. Each chunk sits in a block
+// with content-visibility: auto, so the browser skips laying out chunks that are off-screen
+// (it can't skip individual table rows). Fixed column widths keep the chunks' columns aligned,
+// sized to fit the longest severity, author, status and resolution names. Inner borders and the
+// stylesheet's div padding are removed so the stack looks like one table. Long unbroken words
+// (paths, URLs) wrap inside their cell instead of spilling into the next column.
+const CHUNK_ROWS = 500;
+// The fixed columns take 855px; the minimum width keeps ~300px for Summary in narrow windows,
+// which scroll sideways instead of squeezing Summary to nothing
+const RESULT_TABLE_STYLE = 'table-layout: fixed; min-width: 1160px';
+const ESTIMATED_ROW_HEIGHT_PX = 36;
+const RESULT_COLUMNS = `
+       <colgroup>
+        <col>
+        <col width="175">
+        <col width="125">
+        <col width="130">
+        <col width="100">
+        <col width="145">
+        <col width="90">
+        <col width="90">
+       </colgroup>`;
+// A bug's cells never change, so they're built once and reused by later searches
+function resultRowsHtml(bugs, start, end) {
+    let html = '';
+    for (let index = start; index < end; index++) {
+        const bug = bugs[index];
+        if (!bug.rowCellsHtml) {
+            bug.rowCellsHtml =
+                `<td><a href="${bug.id}.html">${escapeHTML(bug.summary)}</a></td>` +
+                `<td>${getCategoryName(bug.category_id)}</td>` +
+                `<td>${getSeverityName(bug.severity_id)}</td>` +
+                `<td>${getAuthorName(bug.author_id)}</td>` +
+                `<td>${getStatusName(bug.status_id)}</td>` +
+                `<td>${getResolutionName(bug.resolution_id)}</td>` +
+                `<td class="small">${formatDateForDisplay(bug.date_added)}</td>` +
+                `<td class="small">${formatDateForDisplay(bug.date_modified)}</td>`;
+        }
+        html += `<tr class="${index % 2 === 0 ? 'row-1' : 'row-2'}">${bug.rowCellsHtml}</tr>`;
+    }
+    return html;
+}
+
+function chunkTableHtml(bugs, start, end) {
+    return `<table cellspacing="1" class="width100" style="${RESULT_TABLE_STYLE}; overflow-wrap: anywhere; border-top: 0; border-bottom: 0">${RESULT_COLUMNS}` +
+        `<tbody>${resultRowsHtml(bugs, start, end)}</tbody></table>`;
+}
+
+function chunkBlockStyle(rows) {
+    return `padding: 0; content-visibility: auto; contain-intrinsic-size: auto ${rows * ESTIMATED_ROW_HEIGHT_PX}px`;
+}
+
+// Only the first chunk is built right away. The others start as empty
+// placeholders of the estimated height and are filled in the background, one chunk per task,
+// or immediately when one scrolls near the viewport.
+let renderToken = 0;
+let chunkObserver = null;
+
+function displayAllResultsLazily(bugs, rowsContainer) {
+    const token = renderToken;
+    let html = '';
+    for (let start = 0; start < bugs.length; start += CHUNK_ROWS) {
+        const rows = Math.min(CHUNK_ROWS, bugs.length - start);
+        html += `<div data-start="${start}" style="padding: 0; height: ${rows * ESTIMATED_ROW_HEIGHT_PX}px"></div>`;
+    }
+    rowsContainer.innerHTML = html;
+    const placeholders = [...rowsContainer.children];
+
+    const fill = block => {
+        if (!block.dataset.start) return;
+        const start = Number(block.dataset.start);
+        const end = Math.min(start + CHUNK_ROWS, bugs.length);
+        delete block.dataset.start;
+        block.style.cssText = chunkBlockStyle(end - start);
+        block.innerHTML = chunkTableHtml(bugs, start, end);
+        chunkObserver.unobserve(block);
+    };
+
+    chunkObserver = new IntersectionObserver(entries => {
+        entries.forEach(entry => { if (entry.isIntersecting) fill(entry.target); });
+    }, { rootMargin: '1000px 0px' });
+    placeholders.forEach(block => chunkObserver.observe(block));
+
+    fill(placeholders[0]);
+    let next = 1;
+    const fillNextInBackground = () => {
+        if (token !== renderToken) return;
+        while (next < placeholders.length && !placeholders[next].dataset.start) next++;
+        if (next >= placeholders.length) return;
+        fill(placeholders[next++]);
+        setTimeout(fillNextInBackground);
+    };
+    setTimeout(fillNextInBackground);
+}
+
 function displayResults(bugs) {
     const resultsContainer = document.getElementById('search-results');
-    
+    renderToken++;
+    if (chunkObserver) {
+        chunkObserver.disconnect();
+        chunkObserver = null;
+    }
+
     if (bugs.length === 0) {
         resultsContainer.innerHTML = '<table cellspacing="1" class="width100"><tr class="row-2"><td class="center">No results found.</td></tr></table>';
         return;
     }
     
-    let html = `
-      <table cellspacing="1" class="width100">
-        <tr class="row-category">
-          <td>Summary</td>
-          <td>Category</td>
-          <td>Severity</td>
-          <td>Author</td>
-          <td>Status</td>
-          <td>Resolution</td>
-          <td>Date Added</td>
-          <td>Last Modified</td>
-        </tr>`;
-    
-    bugs.forEach((bug, index) => {
-      const rowClass = index % 2 === 0 ? 'row-1' : 'row-2';
-      const dateAdded = bug.date_added ? formatDateForDisplay(bug.date_added) : '';
-      const dateModified = bug.date_modified ? formatDateForDisplay(bug.date_modified) : '';
-      
-      html += `
-        <tr class="${rowClass}">
-          <td><a href="${bug.id}.html">${escapeHTML(bug.summary)}</a></td>
-          <td>${getCategoryName(bug.category_id)}</td>
-          <td>${getSeverityName(bug.severity_id)}</td>
-          <td>${getAuthorName(bug.author_id)}</td>
-          <td>${getStatusName(bug.status_id)}</td>
-          <td>${getResolutionName(bug.resolution_id)}</td>
-          <td class="small">${dateAdded}</td>
-          <td class="small">${dateModified}</td>
-        </tr>`;
-    });
-    
-    html += `
-      <tr class="spacer" height="5">
-        <td colspan="9"></td>
-      </tr>
-      <tr class="row-1">
-        <td colspan="9" class="center">Found ${bugs.length} result(s).</td>
-      </tr>
-    </table>`;
-    
-    resultsContainer.innerHTML = html;
+    resultsContainer.innerHTML = `
+      <table cellspacing="1" class="width100" style="${RESULT_TABLE_STYLE}; border-bottom: 0">${RESULT_COLUMNS}
+       <tr class="row-category">
+        <td>Summary</td>
+        <td>Category</td>
+        <td>Severity</td>
+        <td>Author</td>
+        <td>Status</td>
+        <td>Resolution</td>
+        <td>Date Added</td>
+        <td>Last Modified</td>
+       </tr>
+      </table>
+      <div id="results-rows" style="padding: 0"></div>
+      <table cellspacing="1" class="width100" style="${RESULT_TABLE_STYLE}; border-top: 0">
+       <tr class="spacer" height="5">
+        <td></td>
+       </tr>
+       <tr class="row-1">
+        <td class="center">Found ${bugs.length} result(s).</td>
+       </tr>
+      </table>`;
+    displayAllResultsLazily(bugs, document.getElementById('results-rows'));
 }
 
-function formatDateForDisplay(dateString) {
-    const date = new Date(dateString.replace(' ', 'T'));
-    return date.toLocaleString();
+// toLocaleString builds a new formatter on every call; reusing one is much faster
+const displayDateFormat = new Intl.DateTimeFormat(undefined, {
+    timeZone: 'UTC', year: 'numeric', month: 'numeric', day: 'numeric',
+    hour: 'numeric', minute: '2-digit', second: '2-digit'
+});
+
+function formatDateForDisplay(minutes) {
+    return displayDateFormat.format(DATE_EPOCH + minutes * 60000);
 }
 
 function escapeHTML(str) {
